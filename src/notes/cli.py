@@ -12,9 +12,13 @@ def cli():
 @click.option("--tags", "-t", default="", help="Comma-separated tags")
 def new(title, tags):
     """Create a new note."""
+    from notes import index
+
     tag_list = [t.strip() for t in tags.split(",") if t.strip()] if tags else []
     path = store.create_note(title, tag_list)
-    click.echo(f"Created {path}")
+    meta, body = store._parse_frontmatter(path.read_text())
+    index.index_note(path.stem, title, body)
+    click.echo("Created {}".format(path))
 
 
 @cli.command("list")
@@ -56,8 +60,7 @@ def show(slug):
 @click.argument("slug")
 def edit(slug):
     """Open a note in $EDITOR."""
-    import os
-    path = store.NOTES_DIR / f"{slug}.md"
+    path = store.NOTES_DIR / "{}.md".format(slug)
     if not path.exists():
         click.echo("Note not found.", err=True)
         raise SystemExit(1)
@@ -69,7 +72,10 @@ def edit(slug):
 @click.confirmation_option(prompt="Delete this note?")
 def delete(slug):
     """Delete a note."""
+    from notes import index
+
     if store.delete_note(slug):
+        index.remove_note(slug)
         click.echo("Deleted.")
     else:
         click.echo("Note not found.", err=True)
@@ -79,7 +85,22 @@ def delete(slug):
 @click.argument("query")
 def search(query):
     """Search notes by title and content."""
-    click.echo("Search not yet implemented (Step 3).")
+    from rich.console import Console
+    from rich.table import Table
+    from notes import index
+
+    index.rebuild()
+    results = index.search(query)
+    if not results:
+        click.echo("No results.")
+        return
+    table = Table(title="Search: {}".format(query))
+    table.add_column("Slug", style="cyan")
+    table.add_column("Title")
+    table.add_column("Snippet")
+    for slug, title, snippet in results:
+        table.add_row(slug, title, snippet)
+    Console().print(table)
 
 
 @cli.group()
@@ -92,7 +113,17 @@ def tag():
 @click.argument("tag_name")
 def tag_add(slug, tag_name):
     """Add a tag to a note."""
-    click.echo("Tag management not yet implemented (Step 3).")
+    result = store.get_note(slug)
+    if not result:
+        click.echo("Note not found.", err=True)
+        raise SystemExit(1)
+    meta, body = result
+    tags = meta.get("tags", [])
+    if tag_name not in tags:
+        tags.append(tag_name)
+        meta["tags"] = tags
+        store.update_note_meta(slug, meta, body)
+    click.echo("Tags: {}".format(", ".join(tags)))
 
 
 @tag.command("remove")
@@ -100,11 +131,26 @@ def tag_add(slug, tag_name):
 @click.argument("tag_name")
 def tag_remove(slug, tag_name):
     """Remove a tag from a note."""
-    click.echo("Tag management not yet implemented (Step 3).")
+    result = store.get_note(slug)
+    if not result:
+        click.echo("Note not found.", err=True)
+        raise SystemExit(1)
+    meta, body = result
+    tags = meta.get("tags", [])
+    if tag_name in tags:
+        tags.remove(tag_name)
+        meta["tags"] = tags
+        store.update_note_meta(slug, meta, body)
+    click.echo("Tags: {}".format(", ".join(tags)))
 
 
 @tag.command("list")
 @click.argument("slug")
 def tag_list(slug):
     """List tags on a note."""
-    click.echo("Tag management not yet implemented (Step 3).")
+    result = store.get_note(slug)
+    if not result:
+        click.echo("Note not found.", err=True)
+        raise SystemExit(1)
+    meta, _ = result
+    click.echo(", ".join(meta.get("tags", [])))
