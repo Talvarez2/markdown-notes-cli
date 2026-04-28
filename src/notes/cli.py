@@ -154,3 +154,26 @@ def tag_list(slug):
         raise SystemExit(1)
     meta, _ = result
     click.echo(", ".join(meta.get("tags", [])))
+
+
+@cli.command()
+@click.option("--git", "use_git", is_flag=True, help="Initialize notes dir as git repo")
+def init(use_git):
+    """Initialize the notes directory."""
+    store.ensure_dir()
+    click.echo("Notes dir: {}".format(store.NOTES_DIR))
+    if use_git:
+        from notes import git
+        git.init_repo()
+        click.echo("Initialized git repo.")
+
+
+@cli.command()
+def sync():
+    """Git commit and push all notes."""
+    from notes import git
+    ok, msg = git.sync()
+    if not ok:
+        click.echo(msg, err=True)
+        raise SystemExit(1)
+    click.echo(msg)
